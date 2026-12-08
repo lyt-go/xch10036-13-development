@@ -11,6 +11,7 @@
 .
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端
 │   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
+│   ├── src/views/WorkflowView.vue       批量部署办理专用工作台
 │   ├── src/data/modules.ts              18个业务模块配置
 │   ├── src/api/              统一请求封装
 │   └── vite.config.ts        dev server 配置（open: false）
@@ -18,6 +19,11 @@
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
 │   ├── app/services/base.py     共享服务骨架
+│   ├── app/workflow/            按桥分组批量部署办理工作流
+│   │   ├── service.py           受理/纠偏/补签/校验/补证领域逻辑
+│   │   ├── store.py             工作流独立表与请求幂等账册
+│   │   ├── seed.py              A/B 桥争议场景种子数据
+│   │   └── router.py            /api/workflow/* 接口
 │   └── app/store.py          内存数据仓库与示例数据
 ├── .gitignore
 └── docker-compose.yml
@@ -77,3 +83,21 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 批量部署办理工作流（侧边栏「批量部署办理」）
+
+在逐台确认之外，新增按桥分组送交的批量办理单（`/api/workflow/*`，独立持久化表）：
+
+- **按桥受理**：交付项逐项核对本桥安装依据；缺测点证明不能作安装依据，
+  B 桥材料盗用 A 桥身份时整单拦截且不落任何部署（`accept_ticket` 先核验后落库）。
+- **部署落地**：受理通过的设备写入 `sensor_deploy` 并生成「应变待校验清单」；
+  校验人重开回执可看到每条腿能否提交、需要谁补签。
+- **证据冲突纠偏**：A 桥一号旧回执场景下，原工程师先提交实际序列号校核，
+  登记方再确认位置更正；旧点位与更正后点位属于同一次校验事件的两条腿，
+  旧点位实测复核签认不会沿用到新点位，新点位须由现场复核人补签。
+- **可追查校验结果**：应变校验确认生成带编号的 `VR-*` 结果——
+  补签未齐首次确认为「待补核」，补签补齐后重新确认为「已受理」；
+  历史读数始终归原安装实例，旧安装记录被新安装接续替代。
+- **中断幂等**：所有写操作接受 `request_key`，回包中断后同键重试只生效一次，
+  补证重试不会重复部署、不会重复生成校验结果。
+- 工作流测试见 `backend/tests/test_workflow.py`。
